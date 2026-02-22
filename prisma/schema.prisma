@@ -1,0 +1,245 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── USERS & AUTH ────────────────────────────────────────────────────────────
+
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  name           String
+  passwordHash   String
+  role           Role     @default(FLOOR_WORKER)
+  employeeId     String?  @unique
+  employee       Employee? @relation(fields: [employeeId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+enum Role {
+  ADMIN
+  HR
+  FLOOR_WORKER
+}
+
+// ─── DEPARTMENTS ─────────────────────────────────────────────────────────────
+
+model Department {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  description String?
+  managerId   String?
+  employees   Employee[]
+  kpis        DepartmentKPI[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+// ─── EMPLOYEES ───────────────────────────────────────────────────────────────
+
+model Employee {
+  id                String              @id @default(cuid())
+  employeeCode      String              @unique
+  firstName         String
+  lastName          String
+  email             String              @unique
+  phone             String?
+  position          String
+  hireDate          DateTime
+  status            EmployeeStatus      @default(ACTIVE)
+  departmentId      String
+  department        Department          @relation(fields: [departmentId], references: [id])
+  onboarding        OnboardingProgress?
+  trainingEnrollments TrainingEnrollment[]
+  performanceScores PerformanceScore[]
+  turnoverRisk      TurnoverRisk?
+  user              User?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  TERMINATED
+  ONBOARDING
+}
+
+// ─── ONBOARDING ──────────────────────────────────────────────────────────────
+
+model OnboardingProgress {
+  id              String          @id @default(cuid())
+  employeeId      String          @unique
+  employee        Employee        @relation(fields: [employeeId], references: [id])
+  startDate       DateTime
+  targetEndDate   DateTime
+  actualEndDate   DateTime?
+  status          OnboardingStatus @default(IN_PROGRESS)
+  steps           OnboardingStep[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+enum OnboardingStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+model OnboardingStep {
+  id              String             @id @default(cuid())
+  onboardingId    String
+  onboarding      OnboardingProgress @relation(fields: [onboardingId], references: [id])
+  title           String
+  description     String?
+  order           Int
+  isCompleted     Boolean            @default(false)
+  completedAt     DateTime?
+  dueDate         DateTime?
+  category        String             @default("general")
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+// ─── TRAINING MODULES (Many-to-Many with Employees) ─────────────────────────
+
+model TrainingModule {
+  id              String              @id @default(cuid())
+  code            String              @unique
+  title           String
+  description     String?
+  category        TrainingCategory
+  difficulty      Difficulty          @default(BEGINNER)
+  durationHours   Int
+  isKaizen        Boolean             @default(false)  // Japanese continuous improvement
+  isCrossTraining Boolean             @default(false)
+  prerequisites   String?             // JSON array of module codes
+  skillTags       String?             // JSON array of skill tags
+  enrollments     TrainingEnrollment[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
+
+enum TrainingCategory {
+  SAFETY
+  TECHNICAL
+  QUALITY_CONTROL
+  KAIZEN
+  LEADERSHIP
+  CROSS_TRAINING
+  COMPLIANCE
+  SOFT_SKILLS
+}
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+// ─── TRAINING ENROLLMENT (Junction Table) ────────────────────────────────────
+
+model TrainingEnrollment {
+  id              String           @id @default(cuid())
+  employeeId      String
+  employee        Employee         @relation(fields: [employeeId], references: [id])
+  moduleId        String
+  module          TrainingModule   @relation(fields: [moduleId], references: [id])
+  enrolledAt      DateTime         @default(now())
+  startedAt       DateTime?
+  completedAt     DateTime?
+  status          EnrollmentStatus @default(ENROLLED)
+  progress        Int              @default(0)  // 0-100
+  score           Float?           // Assessment score
+  feedback        String?
+  certifiedUntil  DateTime?        // Certification expiry
+
+  @@unique([employeeId, moduleId])
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  EXPIRED
+}
+
+// ─── DEPARTMENT KPIs (Many-to-Many) ──────────────────────────────────────────
+
+model KPI {
+  id          String          @id @default(cuid())
+  code        String          @unique
+  name        String
+  description String?
+  unit        String          // e.g., "%", "units/hr", "days"
+  target      Float
+  category    KPICategory
+  departments DepartmentKPI[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+enum KPICategory {
+  RETENTION
+  PRODUCTIVITY
+  QUALITY
+  SAFETY
+  TRAINING
+  SATISFACTION
+}
+
+model DepartmentKPI {
+  id           String     @id @default(cuid())
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id])
+  kpiId        String
+  kpi          KPI        @relation(fields: [kpiId], references: [id])
+  currentValue Float
+  previousValue Float?
+  measuredAt   DateTime   @default(now())
+  notes        String?
+
+  @@unique([departmentId, kpiId])
+}
+
+// ─── PERFORMANCE SCORES ──────────────────────────────────────────────────────
+
+model PerformanceScore {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  period     String   // e.g., "2026-Q1"
+  score      Float    // 1-5 scale
+  notes      String?
+  reviewedBy String?
+  createdAt  DateTime @default(now())
+}
+
+// ─── TURNOVER RISK PREDICTION ────────────────────────────────────────────────
+
+model TurnoverRisk {
+  id                String   @id @default(cuid())
+  employeeId        String   @unique
+  employee          Employee @relation(fields: [employeeId], references: [id])
+  riskScore         Float    // 0-100
+  riskLevel         RiskLevel
+  factors           String   // JSON: contributing factors
+  predictedDate     DateTime?
+  lastCalculated    DateTime @default(now())
+  recommendedAction String?
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
